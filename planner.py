@@ -299,7 +299,7 @@ class Planner:
         with self.store._connection(write=True) as conn:
             task = self._task(conn, key)
             if conn.execute("SELECT 1 FROM planner_blocks WHERE task_id=?", (key,)).fetchone():
-                return {"id": key, "message": "已打开该任务的时间轴。"}
+                return {"id": key, "message": "已打开该任务的阶段安排。"}
             occupied = []
             for row in conn.execute("""
                 SELECT b.start,b.end,t.effort FROM planner_blocks b JOIN planner_tasks t ON b.task_id=t.id
@@ -315,7 +315,7 @@ class Planner:
             spans = timeline_for(task, occupied, datetime.now())
             conn.executemany("INSERT INTO planner_blocks(task_id,ordinal,label,start,end,done) VALUES (?,?,?,?,?,?)",
                              [(key, i, label, a, b, task["done"]) for i, (label, a, b) in enumerate(spans)])
-        return {"id": key, "message": "时间轴已生成。"}
+        return {"id": key, "message": "已安排任务阶段。"}
 
     def save_memo(self, data):
         body = _multiline(data.get("body"), "备忘内容", 1500)

@@ -10,6 +10,7 @@
     let mode = window.matchMedia("(max-width: 600px)").matches ? "day" : "week";
     let active = "dashboard";
     let projectFilter = "all";
+    let projectView = "timeline";
     let status = "all";
     let saving = false;
     let detailId = "";
@@ -319,6 +320,95 @@
         }
     }
 
+    // Compare local calendar fields on a uniform axis. UTC here avoids DST moving a date column.
+    const hour = 3600000, day = 24 * hour;
+    const axisTime = value => Date.parse(value.slice(0, 10) + "T" + (value.slice(11, 16) || "00:00") + ":00Z");
+
+    function projectTaskSpan(task) {
+        const spans = [];
+        if (task.blocks.length) {
+            for (const block of task.blocks) spans.push([axisTime(block.start), axisTime(block.end)]);
+        } else if (task.start) {
+            const start = axisTime(task.start);
+            const end = task.end ? axisTime(task.end) : start + (task.start.length === 10 ? day : 0);
+            spans.push([start, end]);
+        }
+        const due = task.due ? axisTime(task.due) : null;
+        const times = spans.flat();
+        if (due !== null) times.push(due);
+        return { task, spans, due, first: Math.min(...times), last: Math.max(...times) };
+    }
+
+    function renderProjectTimeline(list, tasks) {
+        const rows = tasks.map(projectTaskSpan).sort((a, b) => a.first - b.first || a.task.title.localeCompare(b.task.title));
+        const dated = rows.filter(row => Number.isFinite(row.first));
+        if (dated.length) {
+            const first = dated[0].first;
+            const last = dated.reduce((end, row) => Math.max(end, row.last), first);
+            const duration = last - first;
+            const steps = [hour, 3 * hour, 6 * hour, day, 2 * day, 7 * day, 14 * day, 30 * day, 90 * day, 365 * day];
+            const timed = dated.some(({ task }) => task.blocks.length || [task.start, task.end, task.due].some(v => v && v.length > 10));
+            const step = steps.find(value => (timed || value >= day) && value * 7 >= duration) || Math.ceil(duration / (7 * 365 * day)) * 365 * day;
+            const start = Math.floor(first / step) * step;
+            const columns = Math.max(3, Math.ceil((last - start) / step) + 1);
+            const position = value => (value - start) / (columns * step) * 100 + "%";
+            const instant = value => new Date(value).toISOString();
+            const range = element("p", "gantt-range", instant(first).slice(0, 10) + " — " + instant(last).slice(0, 10));
+            const scroll = element("div", "gantt-scroll");
+            scroll.setAttribute("role", "region");
+            scroll.setAttribute("aria-label", "项目横向时间轴");
+            scroll.tabIndex = 0;
+            const chart = element("div", "gantt-chart");
+            chart.style.setProperty("--ticks", columns);
+            const head = element("div", "gantt-row gantt-head");
+            const ticks = element("div", "gantt-ticks");
+            for (let i = 0; i < columns; i++) {
+                const stamp = instant(start + i * step);
+                const label = step < day ? (stamp.slice(11, 16) === "00:00" ? stamp.slice(5, 10) : stamp.slice(11, 16))
+                    : (step >= 90 * day ? stamp.slice(0, 7) : stamp.slice(5, 10));
+                ticks.append(element("span", "", label));
+            }
+            head.append(element("strong", "gantt-name", "任务"), ticks);
+            chart.append(head);
+            for (const { task, spans, due } of dated) {
+                const schedule = task.blocks.length ? task.blocks[0].start.replace("T", " ") + " 至 " + task.blocks[task.blocks.length - 1].end.replace("T", " ")
+                    : (task.start ? rangeText(task.start, task.end) : "");
+                const detail = [schedule, task.due && "截止 " + deadlineText(task.due)].filter(Boolean).join(" · ");
+                const row = button("", "gantt-row group-color-" + projectColor(task), () => openTask(task.id), task.title + " · " + detail);
+                const name = element("span", "gantt-name");
+                name.append(element("strong", task.done ? "struck" : "", task.title), element("small", "", detail));
+                const track = element("span", "gantt-track");
+                for (const [a, b] of spans) {
+                    const bar = element("span", a === b ? "gantt-point" : "gantt-bar");
+                    bar.style.left = position(a);
+                    if (b > a) bar.style.width = (b - a) / (columns * step) * 100 + "%";
+                    track.append(bar);
+                }
+                if (due !== null) {
+                    const marker = element("span", "gantt-due");
+                    marker.style.left = position(due);
+                    track.append(marker);
+                }
+                row.append(name, track);
+                const entry = element("div", "gantt-entry");
+                entry.append(row, deleteTaskButton(task));
+                chart.append(entry);
+            }
+            scroll.append(chart);
+            list.append(range, scroll);
+            if (dated.some(row => row.due !== null)) list.append(element("small", "gantt-key", "◆ 截止日期"));
+        }
+        const pending = rows.filter(row => !Number.isFinite(row.first));
+        if (pending.length) {
+            list.append(element("h3", "task-group", "待排期 · " + pending.length));
+            for (const { task } of pending) {
+                const row = element("div", "unscheduled-row");
+                row.append(button(task.title + "　＋ 安排日期", "gantt-unscheduled", () => editTask(task)), deleteTaskButton(task));
+                list.append(row);
+            }
+        }
+    }
+
     function renderProjects() {
         const { projects, tasks } = data();
         if (!["all", "inbox"].includes(projectFilter) && !projectOf(projectFilter))
@@ -339,6 +429,9 @@
         byId("board-title").textContent = picked?.name || (projectFilter === "all" ? "全部任务" : "未分组");
         byId("board-description").textContent = picked?.description || "";
         byId("edit-project").hidden = !picked;
+        byId("project-views").hidden = !picked;
+        byId("view-project-timeline").setAttribute("aria-pressed", String(projectView === "timeline"));
+        byId("view-project-list").setAttribute("aria-pressed", String(projectView === "list"));
         const scoped = tasks.filter(t => projectFilter === "all" || (t.project_id || "inbox") === projectFilter);
         const filters = byId("task-filters");
         filters.replaceChildren();
@@ -349,6 +442,12 @@
             filters.append(b);
         }
         const shown = scoped.filter(t => status === "all" || t.done === (status === "done")).sort((a, b) => Number(a.done) - Number(b.done) || (a.due || a.start || "9999").localeCompare(b.due || b.start || "9999"));
+        const list = byId("project-tasks");
+        list.replaceChildren();
+        if (picked && projectView === "timeline" && shown.length) {
+            renderProjectTimeline(list, shown);
+            return;
+        }
         const groups = new Map();
         for (const t of shown) {
             const group = (projectFilter === "all" ? projectName(t) : "") + (t.section ? (projectFilter === "all" ? " / " : "") + t.section : "");
@@ -356,8 +455,6 @@
                 groups.set(group, []);
             groups.get(group).push(t);
         }
-        const list = byId("project-tasks");
-        list.replaceChildren();
         for (const [name, items] of groups) {
             if (name)
                 list.append(element("h3", "task-group", name));
@@ -368,8 +465,8 @@
                 const open = button("", "task-link", () => openTask(t.id));
                 const summary = [t.start ? rangeText(t.start, t.end) : "", t.due ? "截止 " + deadlineText(t.due) : "", t.group_name ? "微信 · " + t.group_name : ""].filter(Boolean);
                 open.append(element("strong", t.done ? "struck" : "", t.title), element("small", "", summary.join("  ·  ") || "待安排"));
-                const timeline = button(t.blocks.length ? "查看时间轴" : "生成时间轴", "row-timeline", () => t.blocks.length ? openTask(t.id) : generate(t.id));
-                row.append(done, open, timeline);
+                const timeline = button(t.blocks.length ? "查看阶段" : "安排阶段", "row-timeline", () => t.blocks.length ? openTask(t.id) : generate(t.id));
+                row.append(done, open, timeline, deleteTaskButton(t));
                 list.append(row);
             }
         }
@@ -498,6 +595,15 @@
         body.append(foot);
     }
 
+    function removeTask(task, back = () => dialog.close()) {
+        const note = task.group_name ? "微信收件箱会保留原始提取记录。" : "";
+        confirmRemove("删除「" + task.title + "」及其阶段安排？" + note, "/api/task/delete", task.id, { back });
+    }
+
+    function deleteTaskButton(task, label = "删除") {
+        return button(label, "quick-delete", () => removeTask(task), "删除任务「" + task.title + "」");
+    }
+
     function editProject(p) {
         openDialog(p ? "编辑项目" : "新建项目");
         const form = element("form", "editor-form");
@@ -571,7 +677,7 @@
         const notes = field("备注", "textarea", t?.notes || defaults.notes, { maxLength: 3000, placeholder: "可选" });
         form.append(name.wrap, pair(proj, section), suggestions, pair(startDay, startTime), pair(endDay, endTime), pair(due, dueTime), effort.wrap, notes.wrap);
         if (t?.blocks.length)
-            form.append(element("p", "field-hint", "修改排期日期、时间或用时后，可重新生成时间轴。"));
+            form.append(element("p", "field-hint", "修改排期日期、时间或用时后，可重新安排任务阶段。"));
         formActions(form, t ? "保存修改" : "创建任务", () => {
             const a = startDay.input.value, at = startTime.input.value, b = endDay.input.value, bt = endTime.input.value;
             if (!a && (at || b || bt)) {
@@ -591,7 +697,7 @@
             mutate("/api/task/save", { id: t?.id, title: name.input.value, project_id: proj.input.value, section: section.input.value,
                 notes: notes.input.value, start: begin, end: finish, due: due.input.value + (dueTime.input.value ? "T" + dueTime.input.value : ""),
                 effort: Number(effort.input.value) }, r => openTask(r.id));
-        }, t ? () => confirmRemove("移除这个任务及其时间轴？", "/api/task/delete", t.id, { back: () => editTask(t) }) : null);
+        }, t ? () => removeTask(t, () => editTask(t)) : null);
         name.input.focus();
     }
 
@@ -622,7 +728,7 @@
             body.append(element("p", "detail-notes", t.notes));
         const timeline = element("section", "task-timeline");
         const heading = element("div", "timeline-heading");
-        heading.append(element("h3", "", "任务时间轴"));
+        heading.append(element("h3", "", "任务阶段"));
         if (t.blocks.length)
             heading.append(element("small", "", t.blocks.filter(b => b.done).length + " / " + t.blocks.length + " 已完成"));
         timeline.append(heading);
@@ -644,7 +750,7 @@
             }));
         }
         else {
-            timeline.append(element("p", "field-hint", "按预计用时分配准备、执行和收尾阶段，自动避开已安排的时段。"), button("一键生成时间轴", "generate-button", () => generate(t.id)));
+            timeline.append(element("p", "field-hint", "按预计用时分配准备、执行和收尾阶段，自动避开已安排的时段。"), button("安排任务阶段", "generate-button", () => generate(t.id)));
         }
         const foot = element("div", "dialog-actions");
         foot.append(button("编辑任务", "light", () => editTask(t)), button(t.done ? "重新打开任务" : "标为已完成", "primary", () => mutate("/api/task/done", { id: t.id, done: !t.done })));
@@ -667,6 +773,9 @@
     for (const b of document.querySelectorAll("[data-new-task]"))
         b.addEventListener("click", () => editTask());
     byId("add-project").addEventListener("click", () => editProject());
+    for (const view of ["timeline", "list"]) {
+        byId("view-project-" + view).addEventListener("click", () => { projectView = view; renderProjects(); });
+    }
     byId("edit-project").addEventListener("click", () => editProject(projectOf(projectFilter)));
     byId("add-memo").addEventListener("click", () => editMemo());
     byId("add-due").addEventListener("click", () => editTask(null, { due: date }));
@@ -679,7 +788,7 @@
         });
     byId("dialog-close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => { detailId = ""; dialogError(""); });
-    window.wePlanner = { show(view) { active = view; render(); }, refresh: render, openTask,
+    window.wePlanner = { show(view) { active = view; render(); }, refresh: render, openTask, deleteTaskButton,
         draft(title, group) { editTask(null, { title, project_id: groupProject(group), notes: "来源微信群 · " + group }); } };
     window.setInterval(updateNow, 60000);
     showView();

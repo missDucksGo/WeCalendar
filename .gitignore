@@ -8,3 +8,4 @@ __pycache__/
 .env.*
 graphify-out/
 /Qwen任务识别实测.html
+/build/

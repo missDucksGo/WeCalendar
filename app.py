@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent
 HISTORY_SOURCES = ("mac_history_common.swift", "mac_history.swift")
 OCR_SOURCES = ("mac_history_common.swift", "mac_ocr_scan.swift", "mac_ocr_layout.swift", "mac_ocr_capture.swift")
 SOURCE_ERRORS = {
-    "accessibility_denied": "请在系统设置 → 隐私与安全性 → 辅助功能中允许启动本工具的终端，重新打开终端后再检测。",
+    "accessibility_denied": "请在系统设置 → 隐私与安全性 → 辅助功能中允许启动日历的应用（WeCalendar 或终端），按系统提示重新打开后再检测。",
     "notification_center_unavailable": "暂时无法连接 Mac 通知中心。请在已登录的桌面会话中使用。",
     "read_failed": "本次未能读取通知横幅。请检查辅助功能权限和系统版本。",
     "wechat_not_running": "请在这台 Mac 上运行微信并保持登录。",
@@ -46,7 +46,7 @@ SOURCE_ERRORS = {
     "chat_controls_unavailable": "已找到目标群窗口。微信只向 macOS 提供了窗口按钮，无法通过辅助功能补读正文。可在群里复制消息，再点「粘贴群消息」。",
     "message_list_unavailable": "在已打开的微信窗口中未能识别消息列表。可以打开目标群重试，也可复制正文后点「粘贴群消息」。",
     "invalid_request": "群名或起始日期无效。",
-    "screen_recording_denied": "本机 OCR 需要截取微信窗口。请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许「终端」。若系统要求重新打开，请退出终端并重新启动群聊日历，然后再点补读。",
+    "screen_recording_denied": "本机 OCR 需要截取微信窗口。请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许启动日历的应用（WeCalendar 或终端），按系统提示重新打开后再点补读。",
     "ocr_window_unverified": "无法确认所选群的窗口。请让目标群的聊天和标题可见，并核对完整群名。如果主窗口标题仍无法识别，可以单独打开这个群再试。",
     "ocr_window_missing": "没有找到当前桌面上可识别的目标聊天窗口。请展开目标群，再点「检查群窗口」。",
     "ocr_group_header_unverified": "找到了微信窗口，但标题不足以确认是这个群。请核对群名，或打开该群的独立窗口，再点「检查群窗口」。",
@@ -873,6 +873,7 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=Path.home() / "Library/Application Support/WeCalendar")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--open", action="store_true", help="启动系统浏览器")
+    parser.add_argument("--print-url", action="store_true", help="在本机服务就绪时输出网址")
     args = parser.parse_args()
     os.umask(0o077)
     args.data_dir.mkdir(parents=True, exist_ok=True)
@@ -884,7 +885,7 @@ def main():
             port = lockfile.read().strip()
             if port.isdigit():
                 url = "http://127.0.0.1:" + port
-                print("本地管理界面已运行", url)
+                print(url if args.print_url else f"本地管理界面已运行 {url}", flush=True)
                 if args.open:
                     webbrowser.open(url)
             return
@@ -895,7 +896,7 @@ def main():
             lockfile.write(str(server.server_port))
             lockfile.flush()
             url = f"http://127.0.0.1:{server.server_port}"
-            print(f"WeCalendar 已启动  {url}\n保持此终端运行。按 Control-C 退出。", flush=True)
+            print(url if args.print_url else f"WeCalendar 已启动  {url}\n保持此终端运行。按 Control-C 退出。", flush=True)
             if args.open:
                 webbrowser.open(url)
             try:

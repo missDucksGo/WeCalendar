@@ -245,11 +245,14 @@ function renderAgenda() {
     source.append(chip, document.createTextNode(statusText + destination));
     row.append(source);
     const switcher = element("div", "event-actions");
-    if (currentState?.planner?.tasks.some(task => task.id === event.id)) {
+    const task = currentState?.planner?.tasks.find(task => task.id === event.id);
+    if (task && window.wePlanner) {
       const plan = element("button", "rel-btn", "项目与时间轴");
       plan.type = "button";
       plan.addEventListener("click", () => window.wePlanner?.openTask(event.id));
-      switcher.append(plan);
+      switcher.append(plan, window.wePlanner.deleteTaskButton(task, "删除任务"));
+    } else if (!task) {
+      switcher.append(element("small", "", "已从工作台移除"));
     }
     for (const key of ["mine", "maybe", "others"]) {
       const btn = element("button", "rel-btn", RELEVANCE_SHORT[key]);

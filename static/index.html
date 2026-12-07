@@ -48,6 +48,9 @@
         <div class="actions"><button type="button" class="light" id="add-project">＋ 新建项目</button><button class="primary" type="button" data-new-task>＋ 新建任务</button></div></div>
       <div class="projects-layout"><aside class="project-index panel"><h2>项目目录</h2><div id="project-index"></div></aside>
         <section class="project-board panel"><div class="board-head"><div><h2 id="board-title">全部任务</h2><p id="board-description"></p></div><button id="edit-project" class="light" hidden>编辑项目</button></div>
+        <div id="project-views" class="project-views" role="group" aria-label="项目视图" hidden>
+          <button type="button" id="view-project-timeline">项目时间轴</button><button type="button" id="view-project-list">任务列表</button>
+        </div>
         <div id="task-filters" class="status-filters" aria-label="任务状态"></div><div id="project-tasks"></div></section></div>
     </section>
     <section id="view-agenda" aria-labelledby="agenda-heading" hidden>
@@ -103,7 +106,7 @@
         <p class="hint" id="history-no-groups" hidden>请先在<a href="#settings">设置</a>中添加目标群的完整名称。</p>
         <p class="model-notice" id="history-destination"></p>
         <div class="form-foot actions"><a class="button secondary" id="history-paste" href="#import">粘贴群消息</a><button id="history-check" class="secondary" type="button" disabled>检查群窗口</button><button id="history-read" class="primary" type="submit" disabled>开始补读</button></div>
-        <p class="hint" id="history-screen-access" hidden><a href="x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture">打开 Mac 的屏幕录制权限设置</a>，开启「终端」后再试。</p>
+        <p class="hint" id="history-screen-access" hidden><a href="x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture">打开 Mac 的屏幕录制权限设置</a>，允许启动日历的应用（WeCalendar 或终端）后再试。</p>
         <p class="hint" id="history-progress" role="status" hidden></p>
       </form>
       <section id="history-result" class="panel form history-result" aria-labelledby="history-result-title" hidden>
