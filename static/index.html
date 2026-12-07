@@ -3,30 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#173b33">
-  <title>群聊日历</title>
+  <meta name="theme-color" content="#f5f1ea">
+  <title>WeCalendar</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/planner.css">
   <script defer src="/static/app.js"></script>
+  <script defer src="/static/planner.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到主要内容</a>
-  <header class="mast">
-    <div class="frame mast-inner">
-      <a class="brand" href="#agenda"><span class="brand-icon" aria-hidden="true"><i></i></span>群聊日历</a>
-      <nav aria-label="主导航">
-        <a href="#agenda" data-view="agenda" aria-current="page">日历</a>
-        <a href="#history" data-view="history">补读记录</a>
-        <a href="#import" data-view="import">导入消息</a>
-        <a href="#settings" data-view="settings">设置</a>
-      </nav>
-    </div>
-  </header>
+  <aside class="rail">
+    <a class="app-mark" href="#dashboard" aria-label="WeCalendar 首页"><span class="calendar-mark" aria-hidden="true"></span></a>
+    <nav aria-label="主导航">
+      <a href="#dashboard" data-view="dashboard"><i class="ico i-dashboard" aria-hidden="true"></i><span>总览</span></a>
+      <a href="#schedule" data-view="schedule"><i class="ico i-calendar" aria-hidden="true"></i><span>日程</span></a>
+      <a href="#projects" data-view="projects"><i class="ico i-folder" aria-hidden="true"></i><span>项目</span></a>
+      <a href="#agenda" data-view="agenda"><i class="ico i-chat" aria-hidden="true"></i><span>微信</span></a>
+      <a href="#settings" data-view="settings" class="rail-settings"><i class="ico i-settings" aria-hidden="true">⚙</i><span>设置</span></a>
+    </nav>
+  </aside>
   <main id="main" class="frame" tabindex="-1">
+    <div class="workspace-bar"><a class="wordmark" href="#dashboard">We<span>Calendar</span></a>
+      <span class="workspace-date" id="workspace-date"></span>
+    </div>
     <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
-    <section id="view-agenda" aria-labelledby="agenda-heading">
+    <section id="view-dashboard" aria-labelledby="dashboard-title" hidden>
+      <div class="workspace-head"><div><h1 id="dashboard-title">日程总览</h1><p id="overview-counts" class="page-meta"></p></div>
+        <div class="actions"><a class="button light" href="#import"><i class="ico i-chat" aria-hidden="true"></i>微信导入</a><button class="primary" type="button" data-new-task>＋ 新建任务</button></div></div>
+      <div class="overview-layout"><aside class="overview-side">
+        <section class="mini-panel"><div class="mini-head"><h2 id="mini-title"></h2><div class="mini-nav"><button id="mini-prev" aria-label="上一个月">‹</button><button id="mini-next" aria-label="下一个月">›</button></div></div>
+          <div class="mini-week" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+          <div id="mini-days" class="mini-days" aria-label="迷你月历"></div></section>
+        <section class="side-section"><div class="side-heading"><h2><i class="small-mark deadline-mark" aria-hidden="true"></i>临近截止</h2><button class="side-add" id="add-due" aria-label="添加截止任务">＋</button></div><div id="due-list"></div></section>
+        <section class="side-section"><div class="side-heading"><h2><i class="small-mark memo-mark" aria-hidden="true"></i>备忘录</h2><button class="side-add" id="add-memo" aria-label="添加备忘">＋</button></div><div id="memo-list"></div></section>
+      </aside><div id="overview-calendar"></div></div>
+    </section>
+    <section id="view-schedule" aria-labelledby="schedule-title" hidden>
+      <div class="workspace-head"><div><h1 id="schedule-title">日程日历</h1><p id="schedule-summary" class="page-meta"></p></div><button class="primary" type="button" data-new-task>＋ 新建任务</button></div>
+      <div id="full-calendar"></div>
+    </section>
+    <section id="view-projects" aria-labelledby="projects-title" hidden>
+      <div class="workspace-head"><div><h1 id="projects-title">项目与任务</h1><p id="project-counts" class="page-meta"></p></div>
+        <div class="actions"><button type="button" class="light" id="add-project">＋ 新建项目</button><button class="primary" type="button" data-new-task>＋ 新建任务</button></div></div>
+      <div class="projects-layout"><aside class="project-index panel"><h2>项目目录</h2><div id="project-index"></div></aside>
+        <section class="project-board panel"><div class="board-head"><div><h2 id="board-title">全部任务</h2><p id="board-description"></p></div><button id="edit-project" class="light" hidden>编辑项目</button></div>
+        <div id="task-filters" class="status-filters" aria-label="任务状态"></div><div id="project-tasks"></div></section></div>
+    </section>
+    <section id="view-agenda" aria-labelledby="agenda-heading" hidden>
       <div class="page-head">
-        <div><p class="subheading" id="today-date"></p><h1 id="agenda-heading">任务日历</h1></div>
+        <div><p class="subheading" id="today-date"></p><h1 id="agenda-heading">微信收件箱</h1></div>
         <div class="actions agenda-actions"><a class="button primary" href="#history">补读群聊记录</a><a class="button secondary" href="#import">导入消息</a></div>
       </div>
       <section class="monitor" aria-labelledby="monitor-title">
@@ -181,5 +207,7 @@
       </form>
     </section>
   </main>
+  <dialog id="editor" aria-labelledby="dialog-title"><div class="dialog-head"><h2 id="dialog-title"></h2><button id="dialog-close" class="icon-button" type="button" aria-label="关闭弹窗">×</button></div>
+    <div id="dialog-content"></div><p id="dialog-error" class="dialog-error" role="alert" hidden></p></dialog>
 </body>
 </html>

@@ -232,6 +232,7 @@ class Store:
         conn = sqlite3.connect(str(self.path), timeout=15)
         conn.row_factory = sqlite3.Row
         try:
+            conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA secure_delete=ON")
             if write:
                 conn.execute("BEGIN IMMEDIATE")

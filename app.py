@@ -24,6 +24,7 @@ import webbrowser
 from calendar_writer import CalendarError, upsert_event
 from extractor import ExtractionError, check_model, extract_tasks
 from history_dates import all_messages, parse_date_range
+from planner import Planner
 from store import Store, history_source_id
 from wechat_transcript import parse_wechat_transcript
 from transcript_context import deadline_names_task, deadline_reply
@@ -157,6 +158,7 @@ class HistoryPreview:
 class Manager:
     def __init__(self, store, source):
         self.store = store
+        self.planner = Planner(store)
         self.source = source
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
@@ -198,7 +200,7 @@ class Manager:
             config = self.store.config()
             monitor = {"state": self.status, "detail": self.detail, "matched": self.matched}
             progress = self.history_progress
-        return {"config": config, "monitor": monitor, "events": self.store.events(),
+        return {"config": config, "monitor": monitor, "events": self.store.events(), "planner": self.planner.snapshot(),
                 "pending": self.store.pending(config), "history_progress": progress,
                 "history_pending": self.store.history_pending_counts(config),
                 "deepseek_key": self._deepseek_key_info()}
@@ -358,6 +360,11 @@ class Manager:
                     event["relevance_reason"] = task["relevance_reason"]
                 events.append(event)
         return self.store.add_events(group, events, "") if events else []
+
+    def _undated_links(self, group, tasks, day):
+        saved = self._store_undated(group, tasks, day)
+        by_title = {self.store.get_event(uid)["title"]: uid for uid in saved}
+        return [by_title.get(" ".join(task["title"].split())) for task in tasks]
 
     def _process_queue(self, config):
         while not self.stop_event.is_set():
@@ -704,8 +711,7 @@ class Manager:
             undated = []
             saved, failed, _ = self._import_text(group, text, sent_at, config, unresolved=unresolved, undated=undated)
             undated_day = _sent_day(sent_at)
-            if undated and undated_day is not None:
-                self._store_undated(group, undated, undated_day)
+            undated_links = self._undated_links(group, undated, undated_day)
             count = len(saved)
             if unresolved or undated:
                 message = f"已保存 {count} 项日程。"
@@ -716,7 +722,8 @@ class Manager:
                     message += f"有 {len(undated)} 项任务未注明截止日期{suffix}"
                 if failed:
                     message += f"{failed} 项待同步到苹果日历，可在日历页重试。"
-                return {"message": message, "unresolved": unresolved or [], "scheduled": saved, "undated": undated}
+                return {"message": message, "unresolved": unresolved or [], "scheduled": saved,
+                        "undated": undated, "undated_ids": undated_links}
             if failed:
                 return f"识别到 {count} 项，已保存在本地。{failed} 项写入苹果日历失败，可在日程中重试。"
             return {"message": f"识别到 {count} 项日程。", "scheduled": saved} if count else "这条消息中没有识别到日期明确的任务。"
@@ -768,10 +775,9 @@ class Manager:
                 undated_by_message[index - 2] = (msg_day, [task for task in items
                                                            if not deadline_names_task(answer, task)])
         undated_tasks = []
-        undated_saved = 0
+        undated_links = []
         for msg_day, items in undated_by_message.values():
-            if msg_day is not None and items:
-                undated_saved += len(self._store_undated(group, items, msg_day))
+            undated_links.extend(self._undated_links(group, items, msg_day))
             undated_tasks.extend(items)
         processed = len(records) - len(failed) - duplicates - media
         message = f"共 {len(records)} 条聊天记录，本次处理 {processed} 条文字消息。这段记录中有 {len(scheduled)} 项已识别日程。"
@@ -782,18 +788,19 @@ class Manager:
         if unresolved:
             message += f"另有 {len(unresolved)} 项任务待确认日期。"
         if undated_tasks:
-            suffix = "（已按发送日期记入网页日历）。" if undated_saved else "。"
+            suffix = "（有发送日期的已记入网页日历）。" if any(undated_links) else "。"
             message += f"有 {len(undated_tasks)} 项任务未注明截止日期{suffix}"
         if failed:
             message += f"第 {failed[0]} 条起尚有 {len(failed)} 条未处理，可用原文重试。{detail}"
         if sync_failed:
             message += f"{sync_failed} 项待同步到苹果日历，可在日历页重试。"
         return {"message": message, "failed": failed, "scheduled": list(scheduled.values()),
-                "unresolved": unresolved, "undated": undated_tasks}
+                "unresolved": unresolved, "undated": undated_tasks, "undated_ids": undated_links}
 
 
 ASSETS = {"/": ("index.html", "text/html"), "/static/style.css": ("style.css", "text/css"),
-          "/static/app.js": ("app.js", "text/javascript")}
+          "/static/app.js": ("app.js", "text/javascript"), "/static/planner.js": ("planner.js", "text/javascript"),
+          "/static/planner.css": ("planner.css", "text/css")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -838,7 +845,12 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("请求格式无效。")
+            planner = manager.planner
             actions = {"/api/config": manager.configure, "/api/import": manager.manual, "/api/retry": manager.retry,
+                       "/api/project/save": planner.save_project, "/api/project/delete": planner.delete_project,
+                       "/api/task/save": planner.save_task, "/api/task/delete": planner.delete_task,
+                       "/api/task/done": planner.set_done, "/api/task/timeline": planner.generate,
+                       "/api/memo/save": planner.save_memo, "/api/memo/delete": planner.delete_memo,
                        "/api/model/check": manager.test_model, "/api/event/relevance": manager.update_relevance,
                        "/api/history/check": manager.check_window, "/api/history/read": manager.read_history,
                        "/api/history/import": manager.import_history,
@@ -857,9 +869,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="微信群日历本机管理界面")
-    parser.add_argument("--data-dir", type=Path, default=Path.home() / "Library/Application Support/WechatCalendar")
-    parser.add_argument("--port", type=int, default=8766)
+    parser = argparse.ArgumentParser(description="WeCalendar 项目日程管理")
+    parser.add_argument("--data-dir", type=Path, default=Path.home() / "Library/Application Support/WeCalendar")
+    parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--open", action="store_true", help="启动系统浏览器")
     args = parser.parse_args()
     os.umask(0o077)
@@ -883,7 +895,7 @@ def main():
             lockfile.write(str(server.server_port))
             lockfile.flush()
             url = f"http://127.0.0.1:{server.server_port}"
-            print(f"群聊日历已启动  {url}\n保持此终端运行。按 Control-C 退出。", flush=True)
+            print(f"WeCalendar 已启动  {url}\n保持此终端运行。按 Control-C 退出。", flush=True)
             if args.open:
                 webbrowser.open(url)
             try:

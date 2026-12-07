@@ -22,6 +22,7 @@ let clearSavedDeepSeekKey = false;
 let busy = "";
 let failedConnection = false;
 let stateRequest = 0;
+let stateApplied = 0;
 const GROUP_COLORS = ["emerald", "ocean", "amber", "berry", "plum", "coral", "teal", "slate"];
 const COLOR_LABELS = {
   emerald: "松绿", ocean: "海蓝", amber: "琥珀", berry: "莓红",
@@ -63,14 +64,17 @@ function notice(message, error = false) {
 
 function showView() {
   const hash = location.hash.slice(1);
-  const active = ["settings", "import", "history"].includes(hash) ? hash : "agenda";
+  const titles = { dashboard: "日程总览", schedule: "日程日历", projects: "项目与任务", agenda: "微信收件箱",
+    history: "补读群聊记录", import: "导入消息", settings: "设置" };
+  const active = Object.hasOwn(titles, hash) ? hash : "dashboard";
+  for (const view of Object.keys(titles)) byId("view-" + view).hidden = active !== view;
+  const section = ["import", "history"].includes(active) ? "agenda" : active;
   for (const link of document.querySelectorAll("nav [data-view]")) {
-    const selected = link.dataset.view === active;
-    byId("view-" + link.dataset.view).hidden = !selected;
-    if (selected) link.setAttribute("aria-current", "page");
+    if (link.dataset.view === section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  document.title = ({ agenda: "任务日历", history: "补读群聊记录", import: "导入消息", settings: "设置" })[active] + " · 群聊日历";
+  document.title = titles[active] + " · WeCalendar";
+  window.wePlanner?.show(active);
 }
 
 function overlaps(event, first, after) {
@@ -241,6 +245,12 @@ function renderAgenda() {
     source.append(chip, document.createTextNode(statusText + destination));
     row.append(source);
     const switcher = element("div", "event-actions");
+    if (currentState?.planner?.tasks.some(task => task.id === event.id)) {
+      const plan = element("button", "rel-btn", "项目与时间轴");
+      plan.type = "button";
+      plan.addEventListener("click", () => window.wePlanner?.openTask(event.id));
+      switcher.append(plan);
+    }
     for (const key of ["mine", "maybe", "others"]) {
       const btn = element("button", "rel-btn", RELEVANCE_SHORT[key]);
       btn.type = "button";
@@ -428,7 +438,8 @@ async function refresh() {
     const response = await fetch("/api/state", { cache: "no-store" });
     if (!response.ok) throw new Error("无法连接本机服务。");
     const next = await response.json();
-    if (serial !== stateRequest) return;
+    if (serial < stateApplied) return;
+    stateApplied = serial;
     const old = currentState;
     const restored = failedConnection;
     currentState = next;
@@ -438,7 +449,9 @@ async function refresh() {
     const keyChanged = !old || JSON.stringify(old.deepseek_key) !== JSON.stringify(next.deepseek_key);
     if (configChanged) renderSettings(next.config);
     else if (keyChanged) settingsHints();
-    if (!old || configChanged || JSON.stringify(old.events) !== JSON.stringify(next.events)) renderAgenda();
+    const plannerChanged = !old || JSON.stringify(old.planner) !== JSON.stringify(next.planner);
+    if (plannerChanged || configChanged || JSON.stringify(old.events) !== JSON.stringify(next.events)) renderAgenda();
+    if (plannerChanged || configChanged) window.wePlanner?.refresh();
     renderMonitor();
   } catch {
     if (serial !== stateRequest) return;
@@ -745,11 +758,33 @@ byId("import-form").addEventListener("submit", event => {
     byId("scheduled-list").replaceChildren(...scheduled.map(event => {
       const day = event.start.slice(0, 10);
       const time = !event.all_day && !event.end ? event.start.slice(11, 16) : formatEventTime(event, false);
-      return makeResultItem(day + " " + time + " · " + event.title, event);
+      const item = makeResultItem(day + " " + time + " · " + event.title, event);
+      if (event.id) {
+        const open = element("button", "text-button", "打开任务");
+        open.type = "button";
+        open.addEventListener("click", () => {
+          if (currentState?.planner?.tasks.some(task => task.id === event.id)) window.wePlanner?.openTask(event.id);
+          else notice("该任务已从工作台移除。");
+        });
+        item.append(open);
+      }
+      return item;
     }));
     byId("import-scheduled").hidden = !scheduled.length;
     const undated = result.undated || [];
-    byId("undated-list").replaceChildren(...undated.map(task => makeResultItem(task.title, task)));
+    byId("undated-list").replaceChildren(...undated.map((task, index) => {
+      const item = makeResultItem(task.title, task);
+      const open = element("button", "text-button", "安排任务");
+      open.type = "button";
+      open.addEventListener("click", () => {
+        const id = result.undated_ids?.[index];
+        if (!id) window.wePlanner?.draft(task.title, group);
+        else if (currentState?.planner?.tasks.some(t => t.id === id)) window.wePlanner?.openTask(id);
+        else notice("该任务已从工作台移除。");
+      });
+      item.append(open);
+      return item;
+    }));
     byId("import-undated").hidden = !undated.length;
     const unresolved = result.unresolved || [];
     byId("unresolved-list").replaceChildren(...unresolved.map(task =>
@@ -758,7 +793,10 @@ byId("import-form").addEventListener("submit", event => {
     byId("import-submit").textContent = result.failed?.length ? "重试未完成的消息" : "提取任务";
   });
 });
-window.addEventListener("hashchange", showView);
+window.addEventListener("hashchange", () => {
+  showView();
+  window.scrollTo(0, 0);
+});
 byId("today-date").textContent = dateNow.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
 showView();
 settingsHints();
