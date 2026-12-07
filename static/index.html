@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173b33">
+  <title>群聊日历</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <header class="mast">
+    <div class="frame mast-inner">
+      <a class="brand" href="#agenda"><span class="brand-icon" aria-hidden="true"><i></i></span>群聊日历</a>
+      <nav aria-label="主导航">
+        <a href="#agenda" data-view="agenda" aria-current="page">日历</a>
+        <a href="#history" data-view="history">补读记录</a>
+        <a href="#import" data-view="import">导入消息</a>
+        <a href="#settings" data-view="settings">设置</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="frame" tabindex="-1">
+    <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+    <section id="view-agenda" aria-labelledby="agenda-heading">
+      <div class="page-head">
+        <div><p class="subheading" id="today-date"></p><h1 id="agenda-heading">任务日历</h1></div>
+        <div class="actions agenda-actions"><a class="button primary" href="#history">补读群聊记录</a><a class="button secondary" href="#import">导入消息</a></div>
+      </div>
+      <section class="monitor" aria-labelledby="monitor-title">
+        <div class="monitor-copy">
+          <div class="monitor-title"><span id="status-dot" class="status-dot"></span><h2 id="monitor-title">微信通知监听</h2><span id="monitor-state" class="state">连接中</span></div>
+          <p id="monitor-detail">正在连接本机服务…</p>
+          <p class="counts" id="monitor-counts"></p>
+          <a class="setup-link" id="choose-groups" href="#settings" hidden>选择要监听的群聊</a>
+        </div>
+        <div class="monitor-tools">
+          <div class="actions">
+            <button type="button" id="probe" class="secondary" aria-describedby="probe-help" disabled>检测通知来源</button>
+            <button type="button" id="monitor-toggle" class="dark" disabled>开始监听</button>
+          </div>
+          <p id="probe-help">点击检测后，15 秒内让目标群收到一条会弹出横幅的消息。</p>
+        </div>
+      </section>
+      <section class="agenda-toolbar" aria-label="筛选与群聊图例">
+        <div class="toolbar-row">
+          <div id="relevance-filters" class="filter-pills" role="group" aria-label="按是否需要我处理筛选"></div>
+          <div id="group-filters" class="filter-pills group-legend" role="group" aria-label="按群聊筛选"></div>
+        </div>
+      </section>
+      <div class="schedule-layout">
+        <section class="panel calendar" aria-labelledby="month-title">
+          <div class="calendar-head">
+            <h2 id="month-title"></h2>
+            <div class="month-controls">
+              <button id="previous" class="arrow" aria-label="上个月" title="上个月">‹</button>
+              <button id="go-today" class="small">今天</button>
+              <button id="next" class="arrow" aria-label="下个月" title="下个月">›</button>
+            </div>
+          </div>
+          <div class="weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+          <div id="calendar-grid" class="calendar-grid" role="group" aria-label="选择日期"></div>
+        </section>
+        <section class="panel event-panel" aria-labelledby="events-title">
+          <div class="list-head"><h2 id="events-title">本月任务</h2><button id="month-list" class="text-button" hidden>查看全月</button></div>
+          <div id="event-list"></div>
+        </section>
+      </div>
+    </section>
+    <section id="view-history" class="form-page" aria-labelledby="history-heading" hidden>
+      <div class="page-head"><h1 id="history-heading">补读群聊记录</h1></div>
+      <form id="history-read-form" class="panel form">
+        <p class="intro">在 Mac 微信上打开目标群，再点「开始补读」。工具会从最近的消息自动往前翻页。翻页期间请暂时松开鼠标。</p>
+        <label for="history-group">来源群聊<select id="history-group" required></select></label>
+        <p class="hint" id="history-no-groups" hidden>请先在<a href="#settings">设置</a>中添加目标群的完整名称。</p>
+        <p class="model-notice" id="history-destination"></p>
+        <div class="form-foot actions"><a class="button secondary" id="history-paste" href="#import">粘贴群消息</a><button id="history-check" class="secondary" type="button" disabled>检查群窗口</button><button id="history-read" class="primary" type="submit" disabled>开始补读</button></div>
+        <p class="hint" id="history-screen-access" hidden><a href="x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture">打开 Mac 的屏幕录制权限设置</a>，开启「终端」后再试。</p>
+        <p class="hint" id="history-progress" role="status" hidden></p>
+      </form>
+      <section id="history-result" class="panel form history-result" aria-labelledby="history-result-title" hidden>
+        <h2 id="history-result-title"></h2>
+        <p id="history-counts" role="status"></p>
+        <p class="hint" id="history-read-note"></p>
+        <div class="form-foot actions">
+          <a class="button secondary" id="history-agenda" href="#agenda" hidden>查看日历</a>
+          <button id="history-retry" class="secondary" type="button" hidden>重试识别</button>
+          <button id="history-continue" class="secondary" type="button" hidden>从微信当前位置继续向前读</button>
+        </div>
+      </section>
+    </section>
+    <section id="view-import" class="form-page" aria-labelledby="import-heading" hidden>
+      <div class="page-head"><div><p class="subheading">群聊消息</p><h1 id="import-heading">导入消息</h1></div></div>
+      <form id="import-form" class="panel form" novalidate>
+        <p class="intro">粘贴微信聊天记录或单条通知后，直接点「提取任务」。记录里的发送日期会自动用于计算“明天”“下周三”等时间。</p>
+        <label for="import-group">来源群聊<select id="import-group" required></select></label>
+        <p id="no-groups" class="hint" hidden>请先在<a href="#settings">设置</a>中添加群聊。</p>
+        <div class="field">
+          <div class="label-row"><label for="message-text">微信聊天记录或单条消息</label><label class="file-label" for="text-file">读取 .txt 文件<input id="text-file" type="file" accept=".txt,text/plain"></label></div>
+          <textarea id="message-text" required rows="7" aria-describedby="sent-at-help" placeholder="小林 2026-12-05 14:08&#10;明天下午三点在图书馆开会。&#10;&#10;小周 2026-12-06 09:20&#10;明天交读书笔记。"></textarea>
+          <p class="hint" id="sent-at-help">请保留微信里的换行，每次最多粘贴 2 万字。</p>
+        </div>
+        <details id="import-date-fields">
+          <summary>补填发送日期 <small>可选</small></summary>
+          <div class="field-pair">
+            <label for="sent-date">消息的发送日期<input id="sent-date" type="date"></label>
+            <label for="sent-time">发送时刻 <small>可选 · 本机时区</small><input id="sent-time" type="time"></label>
+          </div>
+        </details>
+        <p class="model-notice" id="import-privacy"></p>
+        <div class="form-foot"><button type="submit" id="import-submit" class="primary" disabled>提取任务</button></div>
+        <section id="import-scheduled" class="import-result" aria-labelledby="scheduled-heading" hidden>
+          <h2 id="scheduled-heading">已识别的日程</h2>
+          <ul id="scheduled-list"></ul>
+        </section>
+        <section id="import-undated" class="import-result" aria-labelledby="undated-heading" hidden>
+          <h2 id="undated-heading">未注明截止日期的任务</h2>
+          <ul id="undated-list"></ul>
+          <p class="hint">若消息带有或补填了发送日期，这些任务已按发送日期记入本机网页日历（不同步苹果日历）。</p>
+        </section>
+        <section id="import-unresolved" class="import-result" aria-labelledby="unresolved-heading" hidden>
+          <h2 id="unresolved-heading">待确认日期的任务</h2>
+          <ul id="unresolved-list"></ul>
+          <p class="hint">如果原文写了“明天”等相对日期，可以补上发送日期，再点「提取任务」。</p>
+          <button type="button" id="resolve-send-date" class="secondary">补填发送日期</button>
+        </section>
+      </form>
+    </section>
+    <section id="view-settings" class="form-page" aria-labelledby="settings-heading" hidden>
+      <div class="page-head"><div><p class="subheading">本机配置</p><h1 id="settings-heading">设置</h1></div></div>
+      <form id="settings-form" class="panel form">
+        <fieldset>
+          <legend>监听的群聊与颜色</legend>
+          <div id="groups" class="group-list"></div>
+          <button type="button" id="add-group" class="secondary" disabled>＋ 添加群聊</button>
+          <p class="hint" id="group-help">点击「添加群聊」可新增一行，右侧色点可为每个群挑选不同颜色。群名须与微信通知中的完整群名一致。</p>
+        </fieldset>
+        <fieldset>
+          <legend>我的身份与分工</legend>
+          <div class="field-stack">
+            <label for="profile-names">我的称呼 / 昵称 / 姓名 <small>选填 · 多个用逗号隔开</small>
+              <input id="profile-names" type="text" placeholder="例如：张三, 小张, Zhang" autocomplete="off">
+            </label>
+            <label for="profile-roles">我的角色与分工 <small>选填</small>
+              <textarea id="profile-roles" rows="3" placeholder="例如：大三计算机班；项目组前端开发；财务组；不参加校运会"></textarea>
+            </label>
+          </div>
+          <p class="hint">用于让模型区分任务是否需要你亲自处理。标为「无需我干」的事项仅保留在网页日历，不会写入苹果日历。</p>
+        </fieldset>
+        <fieldset>
+          <legend>任务识别</legend>
+          <div class="field-pair">
+            <label for="provider">模型服务<select id="provider"><option value="deepseek">DeepSeek · 云端</option><option value="ollama">Ollama · 本机</option></select></label>
+            <label for="model">模型名称<input id="model" required type="text" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <div id="deepseek-key-group" class="field">
+            <div class="label-row">
+              <label for="deepseek-api-key">DeepSeek API 密钥 <small id="deepseek-key-status"></small></label>
+              <button type="button" id="clear-deepseek-key" class="text-button" hidden>清除已保存密钥</button>
+            </div>
+            <input id="deepseek-api-key" type="password" placeholder="sk-...（留空则沿用已保存密钥或环境变量）" autocomplete="off" spellcheck="false">
+            <p class="hint">密钥仅保存在本机受保护的 SQLite 数据库中（权限 600），也可继续使用环境变量 <code>DEEPSEEK_API_KEY</code>。</p>
+          </div>
+          <div class="model-actions">
+            <button type="button" id="test-model" class="secondary" disabled>测试模型连接</button>
+            <span id="model-test-result" class="inline-status" role="status" aria-live="polite" hidden></span>
+          </div>
+          <p id="model-help" class="hint"></p>
+          <p id="provider-disclosure" class="model-notice"></p>
+        </fieldset>
+        <fieldset>
+          <legend>苹果日历</legend>
+          <label for="target-calendar">写入的日历名称 <small>选填</small></label>
+          <input id="target-calendar" type="text" placeholder="例如：群聊任务" autocomplete="off">
+          <p class="hint">留空时任务仅保存在本机页面。要同步，请填写苹果日历中已存在且可写的唯一名称，首次写入时按系统提示授权。</p>
+        </fieldset>
+        <p class="hint" id="settings-lock" hidden>请先回到<a href="#agenda">日历</a>停止监听，再保存设置。</p>
+        <div class="form-foot"><button id="save-config" type="submit" class="primary" disabled>保存设置</button></div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
