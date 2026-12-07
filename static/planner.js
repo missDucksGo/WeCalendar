@@ -680,7 +680,7 @@
     byId("dialog-close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => { detailId = ""; dialogError(""); });
     window.wePlanner = { show(view) { active = view; render(); }, refresh: render, openTask,
-        draft(title, group) { editTask(null, { title, notes: "来源微信群 · " + group }); } };
+        draft(title, group) { editTask(null, { title, project_id: groupProject(group), notes: "来源微信群 · " + group }); } };
     window.setInterval(updateNow, 60000);
     showView();
 })();

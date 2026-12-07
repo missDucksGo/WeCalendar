@@ -110,6 +110,82 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(Planner(self.store).snapshot()["tasks"], [])
         self.assertEqual(self.store.get_event(key)["title"], event["title"])
 
+    def test_group_default_applies_to_notifications_history_and_paste(self):
+        manager = Manager(self.store, Mock())
+        project = self.planner.save_project({"name": "读书", "color": "amber"})["id"]
+        group = '读书会 · "周三"'
+        config = dict(self.store.config(), groups=[group, "写作群", "兴趣群"], provider="ollama", model="test",
+                      group_projects={group: project, "写作群": project})
+        manager.configure(config)
+        stamp = "2027-03-01T09:00:00"
+        event = {"title": "分享书目", "start": "2027-03-04", "all_day": True}
+        self.store.remember("notice", group, "分享书目", stamp, config)
+        notice, = self.store.finish("notice", group, [event], "")
+        self.store.queue_history("写作群", [{"source_id": "history", "text": "分享书目", "sent_at": stamp}], config)
+        history, = self.store.complete_history("写作群", "history", [event], config)
+        with patch("app.extract_tasks", return_value=[dict(event, title="整理笔记")]):
+            paste = manager.manual({"group": group, "text": "整理笔记"})["scheduled"][0]["id"]
+            other = manager.manual({"group": "兴趣群", "text": "整理笔记"})["scheduled"][0]["id"]
+        self.assertEqual([self.get(k)["project_id"] for k in (notice, history, paste, other)],
+                         [project, project, project, None])
+
+    def test_rebinding_or_unlinking_only_affects_future_tasks(self):
+        first = self.planner.save_project({"name": "课题", "color": "ocean"})["id"]
+        second = self.planner.save_project({"name": "论文", "color": "coral"})["id"]
+        group = "课题组"
+        config = dict(self.store.config(), groups=[group])
+        event = {"title": "第一项", "start": "2027-03-04", "all_day": True}
+        old, = self.store.add_events(group, [event], "")
+        self.store.save_config(dict(config, group_projects={group: first}))
+        routed, = self.store.add_events(group, [dict(event, title="第二项")], "")
+        moved, = self.store.add_events(group, [dict(event, title="第三项")], "")
+        self.planner.save_task(dict(self.get(moved), project_id=None))
+        self.store.save_config(dict(config, group_projects={group: second}))
+        self.store.add_events(group, [event, dict(event, title="第二项"), dict(event, title="第三项")], "")
+        new, = self.store.add_events(group, [dict(event, title="第四项")], "")
+        self.store.save_config(dict(config, group_projects={}))
+        last, = self.store.add_events(group, [dict(event, title="第五项")], "")
+        Planner(Store(self.store.path))
+        self.assertEqual([self.get(k)["project_id"] for k in (old, routed, moved, new, last)],
+                         [None, first, None, second, None])
+        self.assertEqual(len(self.planner.snapshot()["tasks"]), 5)
+
+    def test_group_settings_follow_project_identity_and_reject_stale_selections_atomically(self):
+        project = self.planner.save_project({"name": "设计", "color": "plum"})["id"]
+        groups = ["设计群", "评审群"]
+        saved = self.store.save_config(dict(self.store.config(), groups=groups,
+                                            group_projects=dict.fromkeys(groups, project)))
+        self.planner.save_project({"id": project, "name": "设计交付", "color": "teal"})
+        self.assertEqual(Store(self.store.path).config(), saved)
+        for invalid in ([], {"设计群": "removed"}, {"设计群": 1}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.store.save_config(dict(saved, calendar="另一个日历", group_projects=invalid))
+            self.assertEqual(self.store.config(), saved)
+        legacy_client = dict(saved, groups=["设计群"])
+        del legacy_client["group_projects"]
+        self.assertEqual(self.store.save_config(legacy_client)["group_projects"], {"设计群": project})
+        self.assertEqual(self.store.save_config(dict(legacy_client, groups=groups))["group_projects"], {"设计群": project})
+        self.planner.delete_project({"id": project})
+        self.assertEqual(self.store.config()["group_projects"], {})
+        key, = self.store.add_events("设计群", [{"title": "校对", "start": "2027-03-05", "all_day": True}], "")
+        self.assertIsNone(self.get(key)["project_id"])
+
+    def test_upgrading_legacy_event_trigger_keeps_existing_assignments(self):
+        project = self.planner.save_project({"name": "练习", "color": "slate"})["id"]
+        group = "练习群"
+        with self.store._connection(write=True) as conn:
+            conn.execute("DROP TRIGGER planner_import_event")
+            conn.execute("DROP TABLE group_projects")
+            conn.execute("""CREATE TRIGGER planner_new_event AFTER INSERT ON events BEGIN
+                INSERT INTO planner_tasks (id,event_id,title) VALUES (NEW.id,NEW.id,NEW.title); END""")
+        event = {"title": "画草图", "start": "2027-03-07", "all_day": True}
+        old, = self.store.add_events(group, [event], "")
+        upgraded = Store(self.store.path)
+        Planner(upgraded)
+        upgraded.save_config(dict(upgraded.config(), groups=[group], group_projects={group: project}))
+        new, = upgraded.add_events(group, [dict(event, title="定稿")], "")
+        self.assertEqual([self.get(k)["project_id"] for k in (old, new)], [None, project])
+
     def test_invalid_fields_leave_existing_plan_and_memos_intact(self):
         key = self.task("写讲稿", start="2027-03-01T09:00", end="2027-03-01T11:00", effort=75)
         self.planner.generate({"id": key})

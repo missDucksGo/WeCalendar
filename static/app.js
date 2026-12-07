@@ -322,7 +322,18 @@ function settingsHints() {
   byId("provider-disclosure").classList.toggle("cloud", isDS);
 }
 
-function addGroupRow(name = "", color = "") {
+function groupProject(name, config = currentState?.config) {
+  const id = config?.group_projects?.[name];
+  return typeof id === "string" ? id : "";
+}
+
+function fillGroupProjects(select, selected) {
+  const projects = currentState?.planner?.projects || [];
+  select.replaceChildren(new Option("未分组", ""), ...projects.map(p => new Option(p.name, p.id)));
+  select.value = projects.some(p => p.id === selected) ? selected : "";
+}
+
+function addGroupRow(name = "", color = "", projectId = "") {
   const chosen = GROUP_COLORS.includes(color) ? color : nextUnusedGroupColor();
   const row = element("div", "group-row");
   row.dataset.color = chosen;
@@ -332,12 +343,16 @@ function addGroupRow(name = "", color = "") {
   input.required = true;
   input.autocomplete = "off";
   input.placeholder = "输入完整微信群名";
-  input.setAttribute("aria-label", name ? "群聊名称，" + name : "新群聊名称");
   input.setAttribute("aria-describedby", "group-help");
+  const nameField = element("label", "group-name", "微信群名");
+  nameField.append(input);
+  const project = element("select");
+  fillGroupProjects(project, projectId);
+  const projectField = element("label", "group-project", "默认项目");
+  projectField.append(project);
 
   const swatches = element("div", "swatch-group");
   swatches.setAttribute("role", "group");
-  swatches.setAttribute("aria-label", (name || "新群聊") + "的颜色");
   for (const colorId of GROUP_COLORS) {
     const swatch = element("button", "swatch group-color-" + colorId);
     swatch.type = "button";
@@ -357,14 +372,21 @@ function addGroupRow(name = "", color = "") {
 
   const remove = element("button", "text-button", "移除");
   remove.type = "button";
-  if (name) remove.setAttribute("aria-label", "移除群聊，" + name);
+  function labelControls() {
+    const group = input.value.trim() || "新群聊";
+    project.setAttribute("aria-label", group + "的默认项目");
+    swatches.setAttribute("aria-label", group + "的颜色");
+    remove.setAttribute("aria-label", "移除群聊，" + group);
+  }
+  labelControls();
+  input.addEventListener("input", labelControls);
   remove.addEventListener("click", () => {
     const next = row.nextElementSibling || row.previousElementSibling;
     row.remove();
     settingsDirty = true;
     (next?.querySelector("input") || byId("add-group")).focus();
   });
-  row.append(input, swatches, remove);
+  row.append(nameField, projectField, swatches, remove);
   byId("groups").append(row);
   return input;
 }
@@ -373,7 +395,7 @@ function renderSettings(config) {
   clearImportResult();
   if (!settingsDirty) {
     byId("groups").replaceChildren();
-    config.groups.forEach(name => addGroupRow(name, config.group_colors?.[name]));
+    config.groups.forEach(name => addGroupRow(name, config.group_colors?.[name], groupProject(name, config)));
     byId("profile-names").value = config.user_profile?.names || "";
     byId("profile-roles").value = config.user_profile?.roles || "";
     byId("provider").value = config.provider;
@@ -449,6 +471,10 @@ async function refresh() {
     const keyChanged = !old || JSON.stringify(old.deepseek_key) !== JSON.stringify(next.deepseek_key);
     if (configChanged) renderSettings(next.config);
     else if (keyChanged) settingsHints();
+    if (old && (!configChanged || settingsDirty) &&
+        JSON.stringify(old.planner?.projects) !== JSON.stringify(next.planner?.projects)) {
+      for (const select of byId("groups").querySelectorAll("select")) fillGroupProjects(select, select.value);
+    }
     const plannerChanged = !old || JSON.stringify(old.planner) !== JSON.stringify(next.planner);
     if (plannerChanged || configChanged || JSON.stringify(old.events) !== JSON.stringify(next.events)) renderAgenda();
     if (plannerChanged || configChanged) window.wePlanner?.refresh();
@@ -636,7 +662,10 @@ byId("groups").addEventListener("paste", event => {
   if (!event.target.matches("input") || !names || names.length < 2) return;
   event.preventDefault();
   settingsDirty = true;
-  if (!event.target.value.trim()) event.target.value = names.shift();
+  if (!event.target.value.trim()) {
+    event.target.value = names.shift();
+    event.target.dispatchEvent(new Event("input", { bubbles: true }));
+  }
   for (const name of names) addGroupRow(name);
 });
 byId("provider").addEventListener("change", () => {
@@ -677,7 +706,8 @@ byId("test-model").addEventListener("click", () => {
 byId("settings-form").addEventListener("submit", event => {
   event.preventDefault();
   const groups = [];
-  const group_colors = {};
+  const group_colors = Object.create(null);
+  const group_projects = Object.create(null);
   for (const row of byId("groups").querySelectorAll(".group-row")) {
     const input = row.querySelector("input");
     const name = input.value.trim();
@@ -688,9 +718,11 @@ byId("settings-form").addEventListener("submit", event => {
     }
     groups.push(name);
     group_colors[name] = row.dataset.color || nextUnusedGroupColor();
+    const project = row.querySelector("select").value;
+    if (project) group_projects[name] = project;
   }
   const config = {
-    groups, group_colors,
+    groups, group_colors, group_projects,
     user_profile: {
       names: byId("profile-names").value.trim(),
       roles: byId("profile-roles").value.trim()

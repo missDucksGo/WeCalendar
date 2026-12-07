@@ -191,6 +191,10 @@ class Store:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS settings (
                     id INTEGER PRIMARY KEY CHECK (id=1), value TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS projects (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, color TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS group_projects (
+                    group_name TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE);
                 CREATE TABLE IF NOT EXISTS secrets (
                     name TEXT PRIMARY KEY, value TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY);
@@ -244,13 +248,28 @@ class Store:
 
     def config(self):
         with self._connection() as conn:
-            return _settings(json.loads(conn.execute("SELECT value FROM settings WHERE id=1").fetchone()[0]))
+            conn.execute("BEGIN")
+            config = _settings(json.loads(conn.execute("SELECT value FROM settings WHERE id=1").fetchone()[0]))
+            config["group_projects"] = dict(conn.execute("SELECT group_name, project_id FROM group_projects"))
+            return config
 
     def save_config(self, value):
-        value = _settings(value)
+        config = _settings(value)
         with self._connection(write=True) as conn:
-            conn.execute("UPDATE settings SET value=? WHERE id=1", (json.dumps(value),))
-        return value
+            current = dict(conn.execute("SELECT group_name, project_id FROM group_projects"))
+            selected = value.get("group_projects", current)
+            if not isinstance(selected, dict):
+                raise ValueError("群聊的默认项目设置格式无效。")
+            mapping = {g: _name(selected[g], "默认项目编号", 100) for g in config["groups"]
+                       if selected.get(g) not in (None, "")}
+            if mapping != current:
+                conn.execute("DELETE FROM group_projects")
+                try:
+                    conn.executemany("INSERT INTO group_projects (group_name, project_id) VALUES (?, ?)", mapping.items())
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError("所选的默认项目已移除，请重新选择。") from exc
+            conn.execute("UPDATE settings SET value=? WHERE id=1", (json.dumps(config),))
+        return {**config, "group_projects": mapping}
 
     def get_secret(self, name):
         with self._connection() as conn:

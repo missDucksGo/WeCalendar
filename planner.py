@@ -148,7 +148,7 @@ class Planner:
         deadline = """(NOT undated AND "end" IS NULL AND
                       (instr(title, '截止') > 0 OR instr(upper(title), 'DDL') > 0 OR instr(lower(title), 'deadline') > 0))"""
         imported = f"""INSERT OR IGNORE INTO planner_tasks
-            (id, event_id, title, start, end, due, effort)
+            (id, event_id, title, start, end, due, effort, project_id)
             SELECT id, id, title,
                 CASE WHEN undated OR {deadline} THEN '' ELSE substr(start,1,16) END,
                 CASE WHEN undated THEN '' ELSE substr(coalesce("end",''),1,16) END,
@@ -156,11 +156,9 @@ class Planner:
                 CASE WHEN NOT all_day AND julianday("end")-julianday(start) <= 1
                      THEN max(1,round((julianday("end")-julianday(start))*1440))
                      WHEN NOT all_day AND "end" IS NULL AND NOT {deadline} THEN 30
-                     ELSE 60 END FROM events"""
+                     ELSE 60 END"""
         with store._connection() as conn:
             conn.executescript("""
-                CREATE TABLE IF NOT EXISTS projects (
-                    id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, color TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS planner_tasks (
                     id TEXT PRIMARY KEY, event_id TEXT UNIQUE REFERENCES events(id),
                     project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
@@ -176,9 +174,13 @@ class Planner:
                 CREATE TABLE IF NOT EXISTS planner_memos (
                     id TEXT PRIMARY KEY, body TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0);
             """)
-            conn.execute("CREATE TRIGGER IF NOT EXISTS planner_new_event AFTER INSERT ON events BEGIN "
-                         + imported + " WHERE id=NEW.id; END")
-            conn.execute(imported)
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DROP TRIGGER IF EXISTS planner_new_event")
+            conn.execute(f"""CREATE TRIGGER IF NOT EXISTS planner_import_event AFTER INSERT ON events BEGIN
+                {imported}, (SELECT project_id FROM group_projects WHERE group_name=NEW.group_name)
+                FROM events WHERE id=NEW.id; END""")
+            # Only new captures use the group's current default. Leave earlier captures in the inbox.
+            conn.execute(f"{imported}, NULL FROM events")
 
     def snapshot(self):
         with self.store._connection() as conn:
